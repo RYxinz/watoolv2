@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>WA Report Neon Tool</title>
+
+<style>
+:root{--neon:#00ffff;--pink:#ff2cff;--bg:#050505;--card:#0d0d0d}
+*{box-sizing:border-box}
+body{
+  margin:0;font-family:system-ui,Arial;color:#eafcff;
+  background:radial-gradient(1200px 600px at 50% -20%, #0b2a2a 0%, transparent 60%),var(--bg);
+  min-height:100vh;display:flex;align-items:center;justify-content:center;overflow:hidden
+}
+body::after{
+  content:"";position:fixed;inset:0;pointer-events:none;mix-blend-mode:overlay;
+  background:repeating-linear-gradient(to bottom,rgba(255,255,255,.03) 0 1px,transparent 1px 3px)
+}
+.card{
+  width:100%;max-width:420px;padding:26px;border-radius:18px;
+  background:linear-gradient(180deg,#0f0f0f,#090909);
+  box-shadow:0 0 0 1px rgba(0,255,255,.25) inset,0 0 40px rgba(0,255,255,.25),0 0 120px rgba(0,255,255,.15);
+  animation:float 6s ease-in-out infinite;position:relative
+}
+.pulse{position:absolute;inset:-20px;border-radius:22px;pointer-events:none;animation:pulse 2.8s infinite}
+h1{
+  margin:0 0 16px;text-align:center;letter-spacing:.08em;color:var(--neon);
+  text-shadow:0 0 12px var(--neon),0 0 28px rgba(0,255,255,.6);position:relative
+}
+h1::before,h1::after{content:attr(data-text);position:absolute;left:0;top:0;width:100%;opacity:.8;mix-blend-mode:screen}
+h1::before{color:var(--pink);transform:translate(1px,0);animation:glitch 2.5s infinite}
+h1::after{color:#7dffea;transform:translate(-1px,0);animation:glitch 3s infinite}
+label{font-size:13px;opacity:.9;margin-top:10px;display:block}
+input,select{
+  width:100%;margin-top:6px;padding:12px 14px;border-radius:12px;border:none;outline:none;
+  background:#141414;color:#eafcff;box-shadow:0 0 0 1px rgba(0,255,255,.25) inset
+}
+.fix{
+  margin-top:12px;font-size:12px;color:#bff;background:#0f1313;padding:12px;border-radius:12px;
+  box-shadow:0 0 0 1px rgba(0,255,255,.2) inset
+}
+button{
+  width:100%;margin-top:18px;padding:14px;border:none;border-radius:14px;cursor:pointer;
+  background:linear-gradient(90deg,var(--neon),#7dffea);color:#002;font-weight:800;letter-spacing:.08em;
+  box-shadow:0 0 25px rgba(0,255,255,.5)
+}
+button:disabled{background:#444;color:#999;box-shadow:none;cursor:not-allowed}
+#info{margin-top:10px;text-align:center;font-size:13px}
+.red{color:#ff6a6a}.green{color:#6affb5}
+@keyframes glitch{0%,100%{clip-path:inset(0)}20%{clip-path:inset(0 0 70% 0)}40%{clip-path:inset(40% 0 0 0)}60%{clip-path:inset(10% 0 60% 0)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(0,255,255,.35)}70%{box-shadow:0 0 0 18px rgba(0,255,255,0)}100%{box-shadow:0 0 0 0 rgba(0,255,255,0)}}
+</style>
+</head>
+
+<body>
+<div class="card">
+  <div class="pulse"></div>
+  <h1 data-text="WA REPORT">WA REPORT</h1>
+
+  <label>Nomor Target (62xxx)</label>
+  <input id="target" placeholder="628xxxxxxxxx"/>
+
+  <label>Jenis Laporan</label>
+  <select id="type">
+    <option value="ban">BAN (Policy Violation)</option>
+    <option value="unban">UNBAN (Account Review)</option>
+    <option value="spam">Spam</option>
+    <option value="abuse">Abuse / Harassment</option>
+    <option value="scam">Scam / Phishing</option>
+    <option value="recovery">Account Recovery</option>
+    <option value="fixred">FIX RED</option>
+  </select>
+
+  <div class="fix" id="preview"></div>
+
+  <button id="sendBtn" onclick="sendReport()">KIRIM LAPORAN</button>
+  <div id="info"></div>
+</div>
+
+<script>
+/* ===== CONFIG ===== */
+const COOLDOWN_TIME = 60;        // detik
+const LIMIT_PER_NUMBER = 2;     // per nomor / hari
+/* ================== */
+
+let cooldown=0,timer=null;
+const today=()=>new Date().toISOString().slice(0,10);
+
+function getStore(){
+  const s=JSON.parse(localStorage.getItem("wa_report_numbers")||"{}");
+  if(s.date!==today()) return {date:today(),numbers:{}};
+  return s;
+}
+function setStore(s){localStorage.setItem("wa_report_numbers",JSON.stringify(s));}
+function info(html){document.getElementById("info").innerHTML=html;}
+
+const templates={
+  ban:(n)=>`Hello WhatsApp Support,
+
+Please review and take action (BAN) on the following WhatsApp number due to policy violations.
+
+Number: ${n}
+
+Thank you.`,
+  unban:(n)=>`Hello WhatsApp Support,
+
+Please review this WhatsApp number for UNBAN as the restriction may have been applied in error.
+
+Number: ${n}
+
+Thank you.`,
+  spam:(n)=>`Hello WhatsApp Support,
+
+I am reporting this WhatsApp number for spam activity.
+
+Number: ${n}
+
+Thank you.`,
+  abuse:(n)=>`Hello WhatsApp Support,
+
+I am reporting this WhatsApp number for abusive behavior.
+
+Number: ${n}
+
+Thank you.`,
+  scam:(n)=>`Hello WhatsApp Support,
+
+I am reporting this WhatsApp number for scam/phishing activity.
+
+Number: ${n}
+
+Thank you.`,
+  recovery:(n)=>`Hello WhatsApp Support,
+
+Please assist with account recovery related to the following WhatsApp number.
+
+Number: ${n}
+
+Thank you.`,
+  // FIX RED: hanya nomor target
+  fixred:(n)=>`${n}`
+};
+
+function updatePreview(){
+  const n=document.getElementById('target').value.trim()||'62xxxxxxxxxx';
+  const t=document.getElementById('type').value;
+  document.getElementById('preview').innerText=templates[t](n);
+}
+document.getElementById('target').addEventListener('input',updatePreview);
+document.getElementById('type').addEventListener('change',updatePreview);
+updatePreview();
+
+function sendReport(){
+  if(cooldown>0) return;
+  const number=document.getElementById('target').value.trim();
+  const type=document.getElementById('type').value;
+  if(!number){alert("Nomor target wajib diisi!");return;}
+
+  const store=getStore();
+  const used=store.numbers[number]||0;
+  if(used>=LIMIT_PER_NUMBER){
+    document.getElementById("sendBtn").disabled=true;
+    info(`<span class="red">Limit nomor ini hari ini habis (${LIMIT_PER_NUMBER}x).</span>`);
+    return;
+  }
+
+  const subject =
+    type==="fixred"
+      ? `FIX RED - ${number}`
+      : `WhatsApp ${type.toUpperCase()} Request - ${number}`;
+
+  const body=templates[type](number);
+  window.location.href=`mailto:support@support.whatsapp.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+  store.numbers[number]=used+1; setStore(store);
+  startCooldown(number);
+}
+
+function startCooldown(number){
+  cooldown=COOLDOWN_TIME;
+  const btn=document.getElementById("sendBtn"); btn.disabled=true;
+  timer=setInterval(()=>{
+    info(`<span class="red">Cooldown: ${cooldown}s</span>`); cooldown--;
+    if(cooldown<0){
+      clearInterval(timer); btn.disabled=false;
+      const s=getStore(); const left=LIMIT_PER_NUMBER-(s.numbers[number]||0);
+      info(left>0?`<span class="green">Sisa untuk nomor ini hari ini: ${left}</span>`:`<span class="red">Limit nomor ini habis hari ini.</span>`);
+    }
+  },1000);
+}
+</script>
+</body>
+  </html>
